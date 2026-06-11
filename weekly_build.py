@@ -88,8 +88,9 @@ def pass_count_trend():
     return rows
 
 
-def build_or_load_list(week_id, df):
-    """今週リストは一度作ったら凍結。既存があれば必ずそれを使う(hash不変のため)。"""
+def build_or_load_list(week_id, df, as_of):
+    """今週リストは一度作ったら凍結。既存があれば必ずそれを使う(hash不変のため)。
+    トップレベルのキー構成(week_id/as_of/criteria/definition/list)はW23形式で固定。"""
     p = PROJECT / f"weekly_list_{week_id}.json"
     if p.exists():
         return json.loads(p.read_text(encoding="utf-8")), p, False
@@ -105,7 +106,7 @@ def build_or_load_list(week_id, df):
             "eps_yoy": round(float(r["EPS_yoy"]), 1) if pd.notna(r["EPS_yoy"]) else None,
             "new_high": bool(r["new_high_flag"]),
         })
-    obj = {"week_id": week_id, "criteria": f"canslim_score上位{TOP_N}",
+    obj = {"week_id": week_id, "as_of": as_of, "criteria": f"canslim_score上位{TOP_N}",
            "definition": CRITERIA_DEF_TEXT, "list": lst}
     p.write_text(json.dumps(obj, ensure_ascii=False, indent=2), encoding="utf-8")
     return obj, p, True
@@ -287,7 +288,7 @@ def main():
         "trend": pass_count_trend(),
     }
 
-    list_obj, list_path, created = build_or_load_list(week_id, df)
+    list_obj, list_path, created = build_or_load_list(week_id, df, as_of)
     digest, committed_at = commit_or_load_hash(week_id, list_path)
 
     outdir = PROJECT / "out" / week_id; outdir.mkdir(parents=True, exist_ok=True)
