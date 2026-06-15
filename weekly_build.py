@@ -124,25 +124,28 @@ def commit_or_load_hash(week_id, list_path):
 
 
 # ---- 1行読み解き(テンプレ・必ず禁止語ゲートを通す) -----------------------
+# 方針(CLAUDE.md制約5): 本人の予測・見解・助言を入れない。数値の言い換えと、
+# フェーズ分類器の判定結果(=集計の出力)の提示に限る。「続く」等の先行き含意、
+# 「様子見が無難」等の助言、「物色の幅」等の市況解釈は使わない。
 def reading_m(reg):
     phase = str(reg["phase_label"]) ; worst = int(reg["dist_days_worst"])
     us = max(int(reg["dist_days_nasdaq"]), int(reg["dist_days_sp500"]))
     jp = max(int(reg["dist_days_topix"]), int(reg["dist_days_nikkei"]))
     if phase == "bullish":
         if us > jp:
-            return "米国側にやや売り圧力の蓄積。国内指数はまだ崩れておらず、強気の地合いが続いています。"
-        return "失速日は限定的で、強気の地合いが続いています。"
+            return f"失速日カウントは最悪{worst}。米国側がやや多く、国内指数は相対的に少ない数です。フェーズ判定は強気圏です。"
+        return f"失速日カウントは最悪{worst}と限定的です。フェーズ判定は強気圏です。"
     if "caution" in phase or "neutral" in phase:
-        return "失速日が増え、地合いは慎重局面。新規の動きは様子見が無難な週でした。"
-    return f"失速日カウントが最悪{worst}。地合いは弱含みで、無理のない週でした。"
+        return f"失速日カウントは最悪{worst}。フェーズ判定は慎重圏です。"
+    return f"失速日カウントは最悪{worst}。フェーズ判定は弱気圏です。"
 
 
 def reading_breadth(pass_n, trend):
     if len(trend) >= 2 and trend[-1][1] > trend[-2][1]:
-        return "基準を満たす銘柄が前回から増加。物色の幅が広がっています。"
+        return f"基準を満たす銘柄数は前回から増加しました({pass_n}件)。"
     if len(trend) >= 2 and trend[-1][1] < trend[-2][1]:
-        return "基準を満たす銘柄は前回から減少。物色はやや絞られています。"
-    return "基準を満たす銘柄が一定数あり、物色の幅は保たれています。"
+        return f"基準を満たす銘柄数は前回から減少しました({pass_n}件)。"
+    return f"基準を満たす銘柄数は{pass_n}件です。"
 
 
 def gate(text, label):
@@ -274,12 +277,24 @@ python3 commit_reveal.py verify --package reveal/{week_id}.json --expected {dige
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--week", default=None)
+    ap.add_argument("--allow-week-mismatch", action="store_true",
+                    help="データの実ISO週と --week が食い違っても続行(通常は使わない)")
     a = ap.parse_args()
 
     df = load_master()
     reg = latest_regime()
     as_of = str(pd.to_datetime(reg["date"]).date())
-    week_id = a.week or iso_week(pd.to_datetime(reg["date"]).date())
+    data_week = iso_week(pd.to_datetime(reg["date"]).date())
+    week_id = a.week or data_week
+
+    # 取り違えガード: ①②は latest データの現況なので、--week が実データのISO週と
+    # 食い違うと「別週のデータを過去/未来週ラベルで生成」してしまう(2026-06-16の実例)。
+    if a.week and a.week != data_week and not a.allow_week_mismatch:
+        sys.exit(
+            "ERROR: 指定 --week %s は最新データのISO週 %s(基準日 %s)と一致しません。\n"
+            "  ①②ボードは最新データの現況のため、別週ラベルでの生成は取り違えになります。\n"
+            "  意図的なら --allow-week-mismatch を付けてください。" % (a.week, data_week, as_of)
+        )
 
     counts = {
         "pass": int(pass_mask(df).sum()),
